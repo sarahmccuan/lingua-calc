@@ -20,8 +20,7 @@ from lingua_calc.models import (
     ParsedToken,
     TokenFact,
 )
-from lingua_calc.nlp.base import LemmatizeParseProvider
-from lingua_calc.nlp.bedrock import BedrockClaudeProvider
+from lingua_calc.nlp import LemmatizeParseProvider, make_provider
 from lingua_calc.stats import (
     LEMMA_CONTEXT_TOKENS,
     LEMMA_OCCURRENCE_LIMIT,
@@ -203,7 +202,7 @@ def analyze_docx_files(
     file for the UI.
     """
     settings = settings or get_settings()
-    prov = provider or BedrockClaudeProvider(settings)
+    prov = provider or make_provider(settings)
 
     # Process files in natural filename order (Chapter 1, 2, … 10) so chapter
     # indexes — and every statistic keyed by them — plus the rendered order are
@@ -224,7 +223,7 @@ def analyze_docx_files(
     run_id = save_run_safely(
         open_store(settings),
         facts,
-        model_id=settings.bedrock_model_id,
+        model_id=_served_model_id(prov, settings),
         filenames=[name for name, _ in ordered_files],
     )
 
@@ -233,6 +232,18 @@ def analyze_docx_files(
         text_report=build_text_report(index),
         run_id=run_id,
     )
+
+
+def _served_model_id(provider: LemmatizeParseProvider, settings: Settings) -> str:
+    """The model(s) that actually answered, joined with " + " if more than one.
+
+    Normally just the configured model. A refusal fallback can answer some
+    chunks with another model, and a run filed under the configured one alone
+    would then pass another model's parses off as its own in any comparison.
+    Providers that don't report (test doubles) fall back to the configuration.
+    """
+    used = getattr(provider, "models_used", None)
+    return " + ".join(used) if used else settings.model_id
 
 
 def analyze_docx_bytes(

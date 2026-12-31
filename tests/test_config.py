@@ -16,6 +16,10 @@ GENERIC_ENV_VARS = {
     "MAX_CHUNK_CHARS": "99999",
     "PERSIST_RUNS": "false",
     "DEBUG_TRACEBACKS": "true",
+    "PROVIDER": "anthropic",
+    # Set by Claude Code and other tools for their own model choice.
+    "ANTHROPIC_MODEL": "claude-some-other-model",
+    "ANTHROPIC_EFFORT": "max",
 }
 
 
@@ -51,6 +55,9 @@ def test_unprefixed_environment_variables_do_not_reach_settings(clean_env):
     assert settings.max_chunk_chars == 1200
     assert settings.persist_runs is True
     assert settings.debug_tracebacks is False
+    assert settings.provider == "bedrock"
+    assert settings.anthropic_model == "claude-sonnet-5-5"
+    assert settings.anthropic_effort == "medium"
 
 
 def test_the_prefixed_name_is_what_configures_a_setting(clean_env):
@@ -93,3 +100,38 @@ def test_credentials_keep_the_standard_aws_names(clean_env):
 
     assert settings.aws_access_key_id == "AKIAEXAMPLE"
     assert settings.aws_region == "eu-west-1"
+
+
+def test_provider_switch_and_its_model(clean_env):
+    """The run record stores ``model_id``, so it has to follow the provider —
+    otherwise a direct-API run would be filed under the Bedrock model."""
+    clean_env.delenv("BEDROCK_MODEL_ID", raising=False)
+    clean_env.setenv("LINGUA_PROVIDER", "anthropic")
+    clean_env.setenv("LINGUA_ANTHROPIC_MODEL", "claude-opus-5-5")
+
+    settings = settings_from_env()
+
+    assert settings.provider == "anthropic"
+    assert settings.model_id == "claude-opus-5-5"
+    assert settings_from_env(provider="bedrock").model_id == settings.bedrock_model_id
+
+
+def test_unknown_provider_is_rejected(clean_env):
+    """A typo must fail loudly, not quietly fall back to Bedrock."""
+    clean_env.setenv("LINGUA_PROVIDER", "anthropc")
+
+    with pytest.raises(ValueError):
+        settings_from_env()
+
+
+def test_anthropic_key_keeps_its_standard_name(clean_env):
+    clean_env.setenv("ANTHROPIC_API_KEY", "sk-ant-example")
+
+    assert settings_from_env().anthropic_api_key == "sk-ant-example"
+
+
+def test_empty_effort_means_none_is_sent(clean_env):
+    """Some models (Haiku 4.5) reject `effort`; an empty value turns it off."""
+    clean_env.setenv("LINGUA_ANTHROPIC_EFFORT", "")
+
+    assert not settings_from_env().anthropic_effort

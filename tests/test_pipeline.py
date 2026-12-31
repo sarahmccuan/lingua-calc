@@ -123,11 +123,20 @@ def test_run_is_persisted_and_replayable(settings):
 
 
 def test_stored_run_records_the_model_id(settings):
-    report = run([("a.docx", make_docx([(None, LOGOS)]))], settings)
-    info = TokenStore(settings.db_path).get_run(report.run_id)
+    # Explicit provider: the fixture reads the developer's .env, which may pick either.
+    bedrock = settings.model_copy(update={"provider": "bedrock"})
+    report = run([("a.docx", make_docx([(None, LOGOS)]))], bedrock)
+    info = TokenStore(bedrock.db_path).get_run(report.run_id)
 
-    assert info.model_id == settings.bedrock_model_id
+    assert info.model_id == bedrock.bedrock_model_id
     assert info.filenames == ["a.docx"]
+
+
+def test_stored_run_records_the_direct_api_model(settings):
+    direct = settings.model_copy(update={"provider": "anthropic", "anthropic_model": "claude-sonnet-5-5"})
+    report = run([("a.docx", make_docx([(None, LOGOS)]))], direct)
+
+    assert TokenStore(direct.db_path).get_run(report.run_id).model_id == "claude-sonnet-5-5"
 
 
 def test_persistence_can_be_turned_off(settings):

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -47,10 +49,39 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("AWS_SECRET_ACCESS_KEY", "LINGUA_AWS_SECRET_ACCESS_KEY"),
     )
+    # Which service answers: "bedrock" (Amazon Bedrock, with the AWS
+    # credentials above) or "anthropic" (Anthropic's own Claude API). Both send
+    # the same prompt and chunking (nlp/claude.py), so switching is an .env
+    # change. The direct API is the way out when Bedrock retires a model or will
+    # not grant one to the account — both have happened.
+    provider: Literal["bedrock", "anthropic"] = "bedrock"
+    # Bedrock retires models: Sonnet 4.5 went LEGACY, and an account that has
+    # not called a legacy model for 30 days loses access to it outright.
     bedrock_model_id: str = Field(
-        default="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        default="us.anthropic.claude-sonnet-4-6",
         validation_alias="BEDROCK_MODEL_ID",
     )
+    # Standard name, like the AWS fields: the SDK and other tools already use
+    # it. Optional even for provider=anthropic — without it the SDK falls back
+    # to ANTHROPIC_API_KEY in the environment or an `ant auth login` profile.
+    anthropic_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ANTHROPIC_API_KEY", "LINGUA_ANTHROPIC_API_KEY"),
+    )
+    # Prefixed on purpose (LINGUA_ANTHROPIC_MODEL): a bare ANTHROPIC_MODEL is
+    # set by Claude Code and other tools for their own use, and inheriting one
+    # would silently change which model parses the text.
+    anthropic_model: str = "claude-sonnet-5-5"
+    # low | medium | high | xhigh | max, or empty to send none (needed for a
+    # model without effort support, such as Haiku 4.5). See nlp/anthropic_api.py.
+    # Not "low": on the Plutarch benchmark Sonnet 5.5 at low effort stopped
+    # early on 2 of 10 chunks and lost 16% of the text; medium covered 99.6%
+    # with the same accuracy (94.6% full parses).
+    anthropic_effort: str | None = "medium"
+    # Passed to the client explicitly. Left to the SDK, it would follow an
+    # inherited ANTHROPIC_BASE_URL — set by gateways and proxies for other
+    # tools — and send the key and the text somewhere else.
+    anthropic_base_url: str = "https://api.anthropic.com"
     host: str = "127.0.0.1"
     port: int = 8765
     open_browser: bool = True
@@ -74,10 +105,26 @@ class Settings(BaseSettings):
     # lexicon. Reference data rather than run data, so it sits beside the store
     # rather than inside it; see lexicon.py for why it is not a table.
     lexicon_dir: str = "data/lexicons"
+    # Per-request timeout. Named for Bedrock, where it began; the Claude API
+    # client uses the same value.
     bedrock_timeout_seconds: int = Field(
         default=1200,
         validation_alias="BEDROCK_TIMEOUT_SECONDS",
     )
+
+    @property
+    def model_id(self) -> str:
+        """The model the configured provider will call — what a stored run records."""
+        return self.anthropic_model if self.provider == "anthropic" else self.bedrock_model_id
+
+
+def is_unset(credential: str | None) -> bool:
+    """Empty, or still the ``PASTE_…`` placeholder from ``.env.template``.
+
+    A placeholder must be treated as no value at all: sent as a key it would
+    override a working ``ant auth login`` sign-in and fail every request.
+    """
+    return not credential or "PASTE_" in credential
 
 
 def get_settings() -> Settings:
