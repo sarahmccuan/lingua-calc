@@ -3507,7 +3507,7 @@ function main() {
         ? `${s.toFixed(1)}s`
         : `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`;
     };
-    let baseMsg = "Working… (Bedrock can take a minute)";
+    let baseMsg = "Working… (Claude can take a minute)";
     const paint = () => setStatus(status, `${baseMsg} · ${fmt(performance.now() - t0)}`);
     paint();
     const ticker = setInterval(paint, 200);
